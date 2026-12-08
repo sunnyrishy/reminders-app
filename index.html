@@ -43,7 +43,13 @@ button.del{background:transparent;color:var(--red);border:1px solid #7f1d1d}
   <h1>Reminders</h1>
   <div id="toast" class="toast hide"></div>
   <div id="a2hs" class="banner hide">Tap Share -> Add to Home Screen, then open from the Home Screen.</div>
-  <div id="nokey" class="banner hide">No passcode saved on this device. Open your setup link (the one ending in #key=...) once.</div>
+  <div id="nokey" class="card hide">
+    <strong>Enter your passcode</strong>
+    <div class="empty">The Home Screen app keeps its own storage, so paste the passcode (or the whole setup link) here once.</div>
+    <input id="pcin" placeholder="Passcode or setup link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="pcsave">Save passcode</button>
+    <div id="pcmsg" class="err"></div>
+  </div>
 
   <div id="notif" class="card hide">
     <strong>Notifications</strong>
@@ -81,6 +87,7 @@ try{
 async function api(path,method,body){
   const r=await fetch(API+path,{method:method||'GET',headers:{'x-passcode':localStorage.pc||'','content-type':'application/json'},body:body?JSON.stringify(body):undefined});
   let j=null;try{j=await r.json();}catch(_){}
+  if(r.status===401){$('nokey').classList.remove('hide');throw new Error('Wrong or missing passcode. Enter it in the box above.');}
   if(!r.ok)throw new Error((j&&(j.error||j.message))||('HTTP '+r.status));
   return j;
 }
@@ -89,6 +96,13 @@ const standalone=navigator.standalone===true||matchMedia('(display-mode: standal
 if(!standalone)$('a2hs').classList.remove('hide'); else $('notif').classList.remove('hide');
 if(!localStorage.pc)$('nokey').classList.remove('hide');
 
+$('pcsave').onclick=async()=>{
+  const m=$('pcin').value.match(/[0-9a-f]{16,}/i);
+  if(!m){$('pcmsg').textContent='That does not look like a passcode.';return;}
+  localStorage.pc=m[0].toLowerCase();$('pcmsg').textContent='';
+  try{await api('/events');$('nokey').classList.add('hide');$('pcin').value='';toast('Passcode saved.');load();}
+  catch(e){$('pcmsg').textContent='Passcode rejected. Check it and try again.';}
+};
 function toast(t){$('toast').textContent=t;$('toast').classList.remove('hide');setTimeout(()=>$('toast').classList.add('hide'),4000);}
 function fmt(s){return new Date(s).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
 
