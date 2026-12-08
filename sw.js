@@ -1,5 +1,12 @@
 self.addEventListener('install', e => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  await self.clients.claim();
+  const all = await self.clients.matchAll({type: 'window'});
+  all.forEach(c => { try { c.navigate(c.url); } catch (_) {} });
+})()));
+self.addEventListener('fetch', e => {
+  if (e.request.mode === 'navigate') e.respondWith(fetch(e.request, {cache: 'reload'}).catch(() => fetch(e.request)));
+});
 self.addEventListener('push', e => {
   let d = {title: 'Reminder', body: ''};
   try { d = e.data.json(); } catch (_) {}
