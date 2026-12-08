@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reminders</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reminders">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#f1f5f9;--mute:#94a3b8;--red:#ef4444;--green:#22c55e;--blue:#38bdf8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 40px)}
+main{max-width:560px;margin:0 auto}
+h1{font-size:26px;margin:0 0 16px;letter-spacing:-.02em}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:26px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+input,textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit;margin-bottom:10px;-webkit-appearance:none}
+textarea{min-height:70px;resize:vertical}
+input:focus,textarea:focus{outline:2px solid var(--blue);border-color:transparent}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 14px;background:var(--blue);color:#06202e;cursor:pointer}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button.del{background:transparent;color:var(--red);border:1px solid #7f1d1d}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ev h3{margin:0;font-size:17px}
+.ev .when{color:var(--blue);font-size:14px;margin-top:2px}
+.ev .notes{color:var(--mute);margin-top:6px;white-space:pre-wrap;word-break:break-word}
+.ev.done h3{text-decoration:line-through;color:var(--mute)}
+.banner{background:#422006;border:1px solid #a16207;color:#fde68a;border-radius:14px;padding:14px;margin-bottom:14px}
+.toast{background:#052e16;border:1px solid #166534;color:#bbf7d0;border-radius:14px;padding:12px;margin-bottom:14px}
+.err{color:#fca5a5;font-size:14px;margin-top:8px}
+.empty{color:var(--mute);font-size:14px;padding:6px 2px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Reminders</h1>
+  <div id="toast" class="toast hide"></div>
+  <div id="a2hs" class="banner hide">Tap Share -> Add to Home Screen, then open from the Home Screen.</div>
+  <div id="nokey" class="banner hide">No passcode saved on this device. Open your setup link (the one ending in #key=...) once.</div>
+
+  <div id="notif" class="card hide">
+    <strong>Notifications</strong>
+    <div class="row">
+      <button id="enable">Turn on notifications</button>
+      <button id="test" class="ghost">Send test notification</button>
+    </div>
+    <div id="nmsg" class="err"></div>
+  </div>
+
+  <div class="card">
+    <strong>New event</strong>
+    <div style="height:10px"></div>
+    <input id="title" placeholder="What is it?" autocomplete="off">
+    <input id="when" type="datetime-local">
+    <textarea id="notes" placeholder="Notes (these go in the email too)"></textarea>
+    <button id="add">Add</button>
+    <div id="emsg" class="err"></div>
+  </div>
+
+  <h2>Upcoming</h2>
+  <div id="up"></div>
+  <h2>Past / done</h2>
+  <div id="past"></div>
+</main>
+
+<script>
+const API='https://pawdffltgrgcxzaywytj.supabase.co/functions/v1/api';
+const $=id=>document.getElementById(id);
+try{
+  const m=location.hash.match(/key=([0-9a-f]+)/);
+  if(m){localStorage.pc=m[1];history.replaceState(null,'',location.pathname+location.search);}
+}catch(_){}
+
+async function api(path,method,body){
+  const r=await fetch(API+path,{method:method||'GET',headers:{'x-passcode':localStorage.pc||'','content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  let j=null;try{j=await r.json();}catch(_){}
+  if(!r.ok)throw new Error((j&&(j.error||j.message))||('HTTP '+r.status));
+  return j;
+}
+
+const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+if(!standalone)$('a2hs').classList.remove('hide'); else $('notif').classList.remove('hide');
+if(!localStorage.pc)$('nokey').classList.remove('hide');
+
+function toast(t){$('toast').textContent=t;$('toast').classList.remove('hide');setTimeout(()=>$('toast').classList.add('hide'),4000);}
+function fmt(s){return new Date(s).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
+
+function card(e){
+  const d=document.createElement('div');d.className='card ev'+(e.done?' done':'');
+  const h=document.createElement('h3');h.textContent=e.title;
+  const w=document.createElement('div');w.className='when';w.textContent=fmt(e.event_at);
+  d.append(h,w);
+  if(e.notes){const n=document.createElement('div');n.className='notes';n.textContent=e.notes;d.append(n);}
+  const row=document.createElement('div');row.className='row';
+  const b=document.createElement('button');b.textContent=e.done?'Undo':'Done';if(e.done)b.className='ghost';
+  b.onclick=async()=>{try{await api('/events/'+e.id,'PUT',{done:!e.done});load();}catch(x){alert(x.message);}};
+  const x=document.createElement('button');x.className='del';x.textContent='Delete';
+  x.onclick=async()=>{if(!confirm('Delete "'+e.title+'"?'))return;try{await api('/events/'+e.id,'DELETE');load();}catch(y){alert(y.message);}};
+  row.append(b,x);d.append(row);return d;
+}
+
+async function load(){
+  try{
+    const list=await api('/events');
+    const evs=Array.isArray(list)?list:(list.events||[]);
+    const cut=Date.now()-3600e3;
+    const up=evs.filter(e=>!e.done&&new Date(e.event_at)>cut).sort((a,b)=>new Date(a.event_at)-new Date(b.event_at));
+    const past=evs.filter(e=>!up.includes(e)).sort((a,b)=>new Date(b.event_at)-new Date(a.event_at));
+    for(const [el,arr,msg] of [[$('up'),up,'Nothing coming up.'],[$('past'),past,'Nothing here yet.']]){
+      el.replaceChildren();
+      if(!arr.length){const p=document.createElement('div');p.className='empty';p.textContent=msg;el.append(p);}
+      arr.forEach(e=>el.append(card(e)));
+    }
+  }catch(e){$('up').textContent='Could not load: '+e.message;}
+}
+
+$('add').onclick=async()=>{
+  $('emsg').textContent='';
+  const title=$('title').value.trim(),v=$('when').value;
+  if(!title||!v){$('emsg').textContent='Need a title and a time.';return;}
+  try{
+    await api('/events','POST',{title,notes:$('notes').value.trim(),event_at:new Date(v).toISOString(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone});
+    $('title').value='';$('when').value='';$('notes').value='';load();
+  }catch(e){$('emsg').textContent=e.message;}
+};
+
+function b64(s){s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const r=atob(s);return Uint8Array.from(r,c=>c.charCodeAt(0));}
+
+$('enable').onclick=async()=>{
+  $('nmsg').textContent='';
+  try{
+    const reg=await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const p=await Notification.requestPermission();
+    if(p!=='granted'){$('nmsg').textContent='Permission not granted. Check Settings > Notifications > Reminders.';return;}
+    const k=await api('/vapid');
+    const key=k.key||k.publicKey||k.vapid_public||k.public_key||(typeof k==='string'?k:null);
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(key)});
+    await api('/subscribe','POST',sub.toJSON());
+    toast('Notifications are on.');
+  }catch(e){$('nmsg').textContent=e.message;}
+};
+$('test').onclick=async()=>{
+  $('nmsg').textContent='';
+  try{await api('/test','POST');toast('Test sent. It should show up in a few seconds.');}catch(e){$('nmsg').textContent=e.message;}
+};
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+(async()=>{
+  const ack=new URLSearchParams(location.search).get('ack');
+  if(ack){
+    try{await api('/events/'+encodeURIComponent(ack)+'/ack','POST');toast('Got it');}catch(e){toast('Could not ack: '+e.message);}
+    history.replaceState(null,'',location.pathname);
+  }
+  load();
+})();
+</script>
+</body>
+</html>
