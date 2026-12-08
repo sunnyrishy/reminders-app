@@ -36,6 +36,10 @@ button.del{background:transparent;color:var(--red);border:1px solid #7f1d1d}
 .err{color:#fca5a5;font-size:14px;margin-top:8px}
 .empty{color:var(--mute);font-size:14px;padding:6px 2px}
 .hide{display:none}
+.pin{display:flex;gap:10px;align-items:flex-start;color:var(--mute);font-size:14px;margin-bottom:12px}
+.pin input{width:auto;margin:3px 0 0}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;color:#fde68a;background:#422006;border-radius:6px;padding:1px 6px;margin-left:8px;vertical-align:middle}
+button.stop{background:var(--red);color:#fff}
 </style>
 </head>
 <body>
@@ -66,6 +70,7 @@ button.del{background:transparent;color:var(--red);border:1px solid #7f1d1d}
     <input id="title" placeholder="What is it?" autocomplete="off">
     <input id="when" type="datetime-local">
     <textarea id="notes" placeholder="Notes (these go in the email too)"></textarea>
+    <label class="pin"><input type="checkbox" id="sticky"> Pin it: keep re-alerting every 10 min on the day until I stop it</label>
     <button id="add">Add</button>
     <div id="emsg" class="err"></div>
   </div>
@@ -108,7 +113,7 @@ function fmt(s){return new Date(s).toLocaleString([],{weekday:'short',month:'sho
 
 function card(e){
   const d=document.createElement('div');d.className='card ev'+(e.done?' done':'');
-  const h=document.createElement('h3');h.textContent=e.title;
+  const h=document.createElement('h3');h.textContent=e.title;if(e.sticky){const t=document.createElement('span');t.className='tag';t.textContent='PINNED';h.append(t);}
   const w=document.createElement('div');w.className='when';w.textContent=fmt(e.event_at);
   d.append(h,w);
   if(e.notes){const n=document.createElement('div');n.className='notes';n.textContent=e.notes;d.append(n);}
@@ -117,6 +122,9 @@ function card(e){
   b.onclick=async()=>{try{await api('/events/'+e.id,'PUT',{done:!e.done});load();}catch(x){alert(x.message);}};
   const x=document.createElement('button');x.className='del';x.textContent='Delete';
   x.onclick=async()=>{if(!confirm('Delete "'+e.title+'"?'))return;try{await api('/events/'+e.id,'DELETE');load();}catch(y){alert(y.message);}};
+  const ringing=!e.done&&e.last_push_at&&!(e.acked_at&&new Date(e.acked_at)>=new Date(e.last_push_at));
+  if(ringing){const st=document.createElement('button');st.className='stop';st.textContent='Stop alerts';
+    st.onclick=async()=>{try{await api('/events/'+e.id+'/ack','POST');load();}catch(y){alert(y.message);}};row.append(st);}
   row.append(b,x);d.append(row);return d;
 }
 
@@ -124,6 +132,8 @@ async function load(){
   try{
     const list=await api('/events');
     const evs=Array.isArray(list)?list:(list.events||[]);
+    const ring=evs.filter(e=>!e.done&&e.last_push_at&&!(e.acked_at&&new Date(e.acked_at)>=new Date(e.last_push_at))&&new Date(e.event_at)>Date.now()-3600e3).length;
+    try{if(navigator.setAppBadge){ring?navigator.setAppBadge(ring):navigator.clearAppBadge();}}catch(_){}
     const cut=Date.now()-3600e3;
     const up=evs.filter(e=>!e.done&&new Date(e.event_at)>cut).sort((a,b)=>new Date(a.event_at)-new Date(b.event_at));
     const past=evs.filter(e=>!up.includes(e)).sort((a,b)=>new Date(b.event_at)-new Date(a.event_at));
@@ -140,8 +150,8 @@ $('add').onclick=async()=>{
   const title=$('title').value.trim(),v=$('when').value;
   if(!title||!v){$('emsg').textContent='Need a title and a time.';return;}
   try{
-    await api('/events','POST',{title,notes:$('notes').value.trim(),event_at:new Date(v).toISOString(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone});
-    $('title').value='';$('when').value='';$('notes').value='';load();
+    await api('/events','POST',{title,notes:$('notes').value.trim(),event_at:new Date(v).toISOString(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,sticky:$('sticky').checked});
+    $('title').value='';$('when').value='';$('notes').value='';$('sticky').checked=false;load();
   }catch(e){$('emsg').textContent=e.message;}
 };
 

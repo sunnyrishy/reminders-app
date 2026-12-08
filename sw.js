@@ -10,6 +10,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {title: 'Reminder', body: ''};
   try { d = e.data.json(); } catch (_) {}
+  try { if (self.navigator.setAppBadge) self.navigator.setAppBadge(1); } catch (_) {}
   e.waitUntil(self.registration.showNotification(d.title, {
     body: d.body, tag: d.tag || d.id, renotify: true, requireInteraction: true,
     data: {id: d.id}, icon: 'icon-192.png', badge: 'icon-192.png'
